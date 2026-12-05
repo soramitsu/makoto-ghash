@@ -1,47 +1,26 @@
-fn read_half(block: &[u8; 16], offset: usize) -> u64
-    requires offset <= 8
-{
-    let mut half = 0u64;
+fn reverse_bytes(block: &[u8; 16]) -> [u8; 16] {
+    let mut out = [0u8; 16];
     let mut i: usize = 0;
-    while i < 8
-        decreases 8 - i
+    while i < 16
+        decreases 16 - i
     {
-        half = (half <<% 8) | (block[offset + i] as u64);
+        out[i] = block[15 - i];
         i += 1;
     }
-    half
+    out
 }
 
 pub fn new(key: &[u8; 16]) -> GHash {
-    GHash { key_high: read_half(&key, 0), key_low: read_half(&key, 8), high: 0, low: 0 }
+    // RFC 8452 Appendix A maps the reversed GHASH key into POLYVAL by
+    // multiplying it by x. All blocks and the final field value reverse bytes.
+    let reversed = reverse_bytes(&key);
+    let h = polyval::mul_x(&reversed);
+    GHash { inner: polyval::new(&h) }
 }
 
 pub fn update(state: &mut GHash, block: &[u8; 16]) {
-    // SP 800-38D Algorithm 1 visits the most significant bit first. In this
-    // representation multiplying V by x shifts it right and folds the low
-    // carry into x^128 + x^7 + x^2 + x + 1 using 0xe1 in the first byte.
-    let mut x_high = state.high ^ read_half(&block, 0);
-    let mut x_low = state.low ^ read_half(&block, 8);
-    let mut v_high = state.key_high;
-    let mut v_low = state.key_low;
-    let mut high = 0u64;
-    let mut low = 0u64;
-    let mut i: usize = 0;
-    while i < 128
-        decreases 128 - i
-    {
-        let include = 0u64 -% (x_high >> 63);
-        high = high ^ (v_high & include);
-        low = low ^ (v_low & include);
-        x_high = (x_high <<% 1) | (x_low >> 63);
-        x_low = x_low <<% 1;
-        let reduce = 0u64 -% (v_low & 1);
-        v_low = (v_low >> 1) | (v_high <<% 63);
-        v_high = (v_high >> 1) ^ (0xe100000000000000u64 & reduce);
-        i += 1;
-    }
-    state.high = high;
-    state.low = low;
+    let reversed = reverse_bytes(&block);
+    polyval::update(&mut state.inner, &reversed);
 }
 
 pub fn update_padded_range(state: &mut GHash, data: &[u8], start: usize, end: usize) -> bool {
@@ -74,14 +53,6 @@ pub fn update_padded(state: &mut GHash, data: &[u8]) {
 }
 
 pub fn finalize(state: &GHash) -> [u8; 16] {
-    let words = [state.high, state.low];
-    let mut out = [0u8; 16];
-    let mut i: usize = 0;
-    while i < 16
-        decreases 16 - i
-    {
-        out[i] = (words[i / 8] >> (((7 - (i % 8)) as u32) * 8)) as% u8;
-        i += 1;
-    }
-    out
+    let value = polyval::finalize(&state.inner);
+    reverse_bytes(&value)
 }

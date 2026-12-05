@@ -1,9 +1,6 @@
 /// Keyed universal hash state for GHASH (SP 800-38D, Algorithm 2).
 pub struct GHash {
-    key_high: u64,
-    key_low: u64,
-    high: u64,
-    low: u64,
+    inner: polyval::Polyval,
 }
 
 /// Initialize the accumulator to zero and retain the caller's 128-bit hash subkey.

@@ -1,12 +1,14 @@
 # Makoto GHASH
 
-This Kamotsu library computes GHASH for GCM over GF(2¹²⁸), using the bit order and reduction polynomial in NIST SP 800-38D. The portable Makoto implementation processes each 16-byte block in 128 fixed iterations, using two 64-bit words for each field element. It requires no I/O capabilities or runtime dependencies.
+This Kamotsu library computes GHASH for GCM over GF(2¹²⁸), using the bit order and reduction polynomial in NIST SP 800-38D. It uses the Makoto POLYVAL library through the RFC 8452 Appendix A byte-order and key conversion. Both packages are pure Makoto and require no I/O capabilities. [Makoto POLYVAL](https://github.com/soramitsu/makoto-polyval) · [RFC 8452 Appendix A](https://www.rfc-editor.org/rfc/rfc8452.html#appendix-A)
 
 Initialize a state with `ghash::new(&subkey)` and absorb full blocks with `ghash::update(&mut state, &block)`. To absorb an independently padded byte string, call `ghash::update_padded(&mut state, &bytes)`. The range form takes a half-open interval, returns its acceptance status, and preserves the accumulator when a range is invalid. `ghash::finalize(&state)` returns the raw 16-byte GHASH value, keeping the caller-owned state available for further updates.
 
 For GCM, pad AAD and ciphertext in separate calls, then absorb the single block containing their original bit lengths in big-endian order. The cipher supplies the subkey and masks the final tag.
 
 ## Verification
+
+When using source checkouts, place the `polyval` and `ghash` package directories side by side.
 
 ```sh
 kamotsu --package conformance test --native
