@@ -1,0 +1,154 @@
+fn main()
+    uses io
+{
+    let batch = match read_byte() {
+        Some(value) => value as usize,
+        None => {
+            return;
+        },
+    };
+    if batch >= 24 {
+        return;
+    }
+    let mut case = 16 * batch;
+    let end = case + 16;
+    while case < end
+        decreases end - case
+    {
+        let mut key = [0u8; 16];
+        let mut block = [0u8; 16];
+        let mut bytes = [0u8; 81];
+        let mut j: usize = 0;
+        while j < 81
+            decreases 81 - j
+        {
+            bytes[j] = (j * 37 + case * 71 + 109) as% u8;
+            if j < 16 {
+                if case >= 128 {
+                    key[j] = (j * 19 + case + 149) as% u8;
+                }
+                if case < 128 || case >= 256 {
+                    block[j] = (j * 59 + case + 73) as% u8;
+                }
+            }
+            j += 1;
+        }
+        if case < 128 {
+            key[case / 8] = 1u8 << ((case % 8) as u32);
+        } else if case < 256 {
+            block[(case - 128) / 8] = 1u8 << ((case % 8) as u32);
+        }
+        let mut state = ghash::new(&key);
+        ghash::update(&mut state, &block);
+        if case >= 256 {
+            let split = case - 256;
+            let aad = ghash::update_padded_range(&mut state, &bytes, 3, 3 + split % 66);
+            let text = ghash::update_padded_range(&mut state, &bytes, 7, 7 + (split * 7) % 66);
+            assert aad && text;
+            ghash::update_padded(&mut state, &block);
+        }
+        let tag = ghash::finalize(&state);
+        j = 0;
+        while j < 16
+            decreases 16 - j
+        {
+            if j > 0 {
+                print_str(" ");
+            }
+            print_uint(tag[j] as u64);
+            j += 1;
+        }
+        println();
+        case += 1;
+    }
+}
+
+#[test]
+fn nist_gcm_example_and_padding_boundaries() {
+    let h = [
+        0x66u8,
+        0xe9,
+        0x4b,
+        0xd4,
+        0xef,
+        0x8a,
+        0x2c,
+        0x3b,
+        0x88,
+        0x4c,
+        0xfa,
+        0x59,
+        0xca,
+        0x34,
+        0x2b,
+        0x2e,
+    ];
+    let ciphertext = [
+        0x03u8,
+        0x88,
+        0xda,
+        0xce,
+        0x60,
+        0xb6,
+        0xa3,
+        0x92,
+        0xf3,
+        0x28,
+        0xc2,
+        0xb9,
+        0x71,
+        0xb2,
+        0xfe,
+        0x78,
+    ];
+    let mut state = ghash::new(&h);
+    ghash::update(&mut state, &ciphertext);
+    let product = ghash::finalize(&state);
+    assert product
+        == [
+            0x5eu8,
+            0x2e,
+            0xc7,
+            0x46,
+            0x91,
+            0x70,
+            0x62,
+            0x88,
+            0x2c,
+            0x85,
+            0xb0,
+            0x68,
+            0x53,
+            0x53,
+            0xde,
+            0xb7,
+        ];
+    let empty = ghash::update_padded_range(&mut state, &ciphertext, 16, 16);
+    let backwards = ghash::update_padded_range(&mut state, &ciphertext, 3, 2);
+    let past = ghash::update_padded_range(&mut state, &ciphertext, 0, 17);
+    let same = ghash::finalize(&state);
+    assert empty && !backwards && !past && same == product;
+    let mut lengths = [0u8; 16];
+    lengths[15] = 128;
+    ghash::update(&mut state, &lengths);
+    let tag = ghash::finalize(&state);
+    assert tag
+        == [
+            0xf3u8,
+            0x8c,
+            0xbb,
+            0x1a,
+            0xd6,
+            0x92,
+            0x23,
+            0xdc,
+            0xc3,
+            0x45,
+            0x7a,
+            0xe5,
+            0xb6,
+            0xb0,
+            0xf8,
+            0x85,
+        ];
+}

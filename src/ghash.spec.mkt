@@ -1,0 +1,25 @@
+/// Keyed universal hash state for GHASH (SP 800-38D, Algorithm 2).
+pub struct GHash {
+    key_high: u64,
+    key_low: u64,
+    high: u64,
+    low: u64,
+}
+
+/// Initialize the accumulator to zero and retain the caller's 128-bit hash subkey.
+pub fn new(key: &[u8; 16]) -> GHash;
+
+/// Absorb a single complete 16-byte block.
+pub fn update(state: &mut GHash, block: &[u8; 16]);
+
+/// Absorb a half-open range, zero-padding its final partial block. Invalid ranges
+/// return false with the accumulator unchanged.
+pub fn update_padded_range(state: &mut GHash, data: &[u8], start: usize, end: usize) -> bool
+    ensures result == (start <= end && end <= data.len())
+    ensures !result ==> state == old(state);
+
+/// Absorb one independent byte string. A partial last block gets zero padding.
+pub fn update_padded(state: &mut GHash, data: &[u8]);
+
+/// Return the current 128-bit GHASH value in network order.
+pub fn finalize(state: &GHash) -> [u8; 16];
