@@ -3,20 +3,72 @@ pub struct GHash {
     inner: polyval::Polyval,
 }
 
-/// Initialize the accumulator to zero and retain the caller's 128-bit hash subkey.
-pub fn new(key: &[u8; 16]) -> GHash;
+/// The 16 bytes of `b` in reverse order.
+pub spec fn reverse16(b: [u8; 16]) -> [u8; 16] {
+    [
+        b[15], b[14], b[13], b[12], b[11], b[10], b[9], b[8],
+        b[7], b[6], b[5], b[4], b[3], b[2], b[1], b[0],
+    ]
+}
 
-/// Absorb a single complete 16-byte block.
-pub fn update(state: &mut GHash, block: &[u8; 16]);
+/// The current GHASH value in network order.
+pub spec fn value(g: GHash) -> [u8; 16] {
+    reverse16(polyval::value(g.inner))
+}
+
+/// True when the accumulator holds zero.
+pub spec fn is_zero(g: GHash) -> bool {
+    polyval::is_zero(g.inner)
+}
+
+/// True when both states were prepared from the same hash subkey.
+pub spec fn same_key(a: GHash, b: GHash) -> bool {
+    polyval::same_key(a.inner, b.inner)
+}
+
+/// Initialize the accumulator to zero and retain the caller's 128-bit hash subkey.
+pub fn new(key: &[u8; 16]) -> GHash
+    ensures is_zero(result);
+
+/// Absorb a single complete 16-byte block. The subkey is unchanged.
+pub fn update(state: &mut GHash, block: &[u8; 16])
+    ensures same_key(state, old(state));
 
 /// Absorb a half-open range, zero-padding its final partial block. Invalid ranges
 /// return false with the accumulator unchanged.
 pub fn update_padded_range(state: &mut GHash, data: &[u8], start: usize, end: usize) -> bool
     ensures result == (start <= end && end <= data.len())
-    ensures !result ==> state == old(state);
+    ensures !result ==> state == old(state)
+    ensures same_key(state, old(state));
 
 /// Absorb one independent byte string. A partial last block gets zero padding.
-pub fn update_padded(state: &mut GHash, data: &[u8]);
+pub fn update_padded(state: &mut GHash, data: &[u8])
+    ensures same_key(state, old(state));
 
 /// Return the current 128-bit GHASH value in network order.
-pub fn finalize(state: &GHash) -> [u8; 16];
+pub fn finalize(state: &GHash) -> [u8; 16]
+    ensures result == value(state);
+
+example new([0u8; 16]) == GHash { inner: polyval::state(0, 0, 0, 0) };
+example new([0u8; 16]) != GHash { inner: polyval::state(0, 0, 0, 1) };
+example update(GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(7, 9, 0, 0) }, [0u8; 16]);
+example update(GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(8, 9, 0, 0) }, [0u8; 16])
+    forbids ();
+example update_padded_range(
+    GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(7, 9, 0, 0) },
+    [1u8, 2, 3],
+    2usize,
+    1usize,
+) == false;
+example update_padded_range(
+    GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(7, 9, 0, 1) },
+    [1u8, 2, 3],
+    2usize,
+    1usize,
+) != false;
+example update_padded(GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(7, 9, 0, 0) }, [0u8; 0]);
+example update_padded(GHash { inner: polyval::state(7, 9, 0, 0) } => GHash { inner: polyval::state(7, 8, 0, 0) }, [1u8, 2, 3])
+    forbids ();
+example finalize(GHash { inner: polyval::state(0, 0, 0, 1) })
+    == [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+example finalize(GHash { inner: polyval::state(0, 0, 0, 1) }) != [0u8; 16];
